@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Versículos</title>
+<meta name="theme-color" content="#6b4426">
+<style>
+@font-face{font-family:"Cormorant Garamond";font-weight:500;src:url(fonts/cormorant-garamond-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Lato";font-weight:400;src:url(fonts/lato-latin-400-normal.woff2) format("woff2")}
+</style>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#f4efe6;color:#3b2a1a;padding:14px;max-width:560px;margin:auto}
+  h1{font-size:20px;margin:6px 0 12px}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  textarea,input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cdb99b;border-radius:8px;font-size:16px;background:#fff;font-family:inherit}
+  textarea{height:90px}
+  canvas{width:100%;height:auto;border-radius:8px;box-shadow:0 2px 10px #0003;margin-top:12px;display:block}
+  .row{display:flex;gap:8px;margin-top:12px}
+  button,.file{flex:1;padding:12px;border:0;border-radius:8px;background:#6b4426;color:#fff;font-size:15px;font-weight:600;text-align:center;cursor:pointer}
+  .file{background:#a9875f}
+  .pegar{width:100%;padding:16px;font-size:18px;background:#2f6b3a;margin-top:6px}
+  #msg{font-size:13px;margin-top:6px;min-height:16px;color:#7a3b1d}
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+<h1>📖 Generador de versículos</h1>
+
+<button class="pegar" id="pegar">📋 Pegar y llenar todo</button>
+<div id="msg"></div>
+
+<label>🎲 Versículo aleatorio por tema</label>
+<div class="row" style="margin-top:0">
+  <select id="tema" style="flex:1;padding:12px;border:1px solid #cdb99b;border-radius:8px;font-size:16px;background:#fff">
+    <option value="todos">Todos los temas</option>
+    <option value="amor">Amor</option>
+    <option value="oracion">Oración</option>
+    <option value="felicidad">Felicidad</option>
+    <option value="perdon">Perdón</option>
+    <option value="salvacion">Salvación</option>
+  </select>
+  <button id="generar" style="flex:1;background:#8a5a2b">🎲 Generar</button>
+</div>
+
+<label>O pega aquí el texto completo (versículo + cita)</label>
+<textarea id="todo" placeholder="Pega aquí el versículo con su cita al final, ej: ... 1 Juan 5:14-15"></textarea>
+
+<label>Texto del versículo</label>
+<textarea id="verso">Nosotros le amamos a él, porque él nos amó primero</textarea>
+
+<label>Cita (libro y número)</label>
+<input type="text" id="cita" value="1 Juan 4:19">
+
+<label>Nombre de la página (abajo)</label>
+<input type="text" id="pie" value="Oraciones Diarias">
+
+<div class="row">
+  <label class="file">Fondo propio (opcional)<input type="file" id="fondo" accept="image/*"></label>
+  <button id="quitar" style="background:#a9875f">Quitar fondo propio</button>
+</div>
+
+<canvas id="c" width="1080" height="1080"></canvas>
+
+<div class="row">
+  <button id="descargar">Descargar PNG</button>
+  <button id="compartir">Compartir</button>
+</div>
+
+<script>
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const S = 1080;
+const COLOR = '#5a3519';
+let fondoImg = null;
+
+/* ---------- ANALIZAR TEXTO PEGADO ---------- */
+const LET = 'A-Za-zÁÉÍÓÚÜÑáéíóúüñ';
+const REF_SOLO = new RegExp('^[\\(\\[\\-–—]?\\s*(\\d?\\s?[' + LET + ']+(?:\\s+[' + LET + ']+){0,3}\\s+\\d+\\s*[:.]\\s*\\d+(?:\\s*[-–]\\s*\\d+)?)\\s*[\\)\\]]?\\.?$');
+const REF_FINAL = new RegExp('[\\s\\(\\[\\-–—,]+(\\d?\\s?[' + LET + ']+(?:\\s+[' + LET + ']+){0,3}\\s+\\d+\\s*[:.]\\s*\\d+(?:\\s*[-–]\\s*\\d+)?)\\s*[\\)\\]]?\\.?$');
+
+function limpiarVerso(t){
+  return t.replace(/\s+/g,' ').trim()
+          .replace(/^[“"«'‘]+/,'').replace(/[”"»'’]+$/,'').trim();
+}
+function limpiarCita(c){
+  return c.replace(/\s*[:.]\s*/,':').replace(/\s*[-–]\s*/g,'-').replace(/\s+/g,' ').trim();
+}
+
+function analizar(texto){
+  const t = texto.replace(/\r/g,'').trim();
+  if(!t) return null;
+  const lineas = t.split('\n').map(s=>s.trim()).filter(Boolean);
+  let verso = '', cita = '';
+
+  if(lineas.length > 1){
+    const ult = lineas[lineas.length-1];
+    const prim = lineas[0];
+    let m = ult.length < 45 && ult.match(REF_SOLO);
+    if(m){ cita = m[1]; verso = lineas.slice(0,-1).join(' '); }
+    else {
+      m = prim.length < 45 && prim.match(REF_SOLO);
+      if(m){ cita = m[1]; verso = lineas.slice(1).join(' '); }
+    }
+  }
+  if(!cita){
+    const plano = lineas.join(' ');
+    const m = plano.match(REF_FINAL);
+    if(m){ cita = m[1]; verso = plano.slice(0, m.index); }
+    else { verso = plano; }
+  }
+  return { verso: limpiarVerso(verso), cita: cita ? limpiarCita(cita) : '' };
+}
+
+function aplicarTexto(texto){
+  const r = analizar(texto);
+  const msg = document.getElementById('msg');
+  if(!r){ msg.textContent = 'No hay texto para pegar.'; return false; }
+  document.getElementById('verso').value = r.verso;
+  if(r.cita) document.getElementById('cita').value = r.cita;
+  msg.textContent = r.cita ? '✅ Listo: texto y cita llenados.' : '⚠️ No encontré la cita, escríbela abajo.';
+  dibujar();
+  return true;
+}
+
+document.getElementById('pegar').onclick = async () => {
+  const msg = document.getElementById('msg');
+  try{
+    let t = '';
+    const CP = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Clipboard;
+    if(CP){ const r = await CP.read(); t = r.value || ''; }
+    else { t = await navigator.clipboard.readText(); }
+    if(t && t.trim()){ document.getElementById('todo').value = t; aplicarTexto(t); }
+    else msg.textContent = 'El portapapeles está vacío. Copia primero el texto.';
+  }catch(e){
+    msg.textContent = 'Tu navegador no dejó leer el portapapeles. Mantén presionado en la caja de abajo y toca Pegar.';
+    document.getElementById('todo').focus();
+  }
+};
+document.getElementById('todo').addEventListener('input', e => { if(e.target.value.trim()) aplicarTexto(e.target.value); });
+
+/* ---------- VERSÍCULOS POR TEMA ---------- */
+const VERSOS = {
+  amor: [
+    ["Juan 3:16","Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna."],
+    ["1 Juan 4:8","El que no ama, no ha conocido a Dios; porque Dios es amor."],
+    ["1 Juan 4:19","Nosotros le amamos a él, porque él nos amó primero."],
+    ["1 Corintios 13:13","Ahora, pues, permanecen la fe, la esperanza y el amor, estos tres; pero el mayor de ellos es el amor."],
+    ["Romanos 5:8","Mas Dios muestra su amor para con nosotros, en que siendo aún pecadores, Cristo murió por nosotros."],
+    ["Juan 15:12","Este es mi mandamiento: Que os améis unos a otros, como yo os he amado."],
+    ["Proverbios 17:17","En todo tiempo ama el amigo, y es como un hermano en tiempo de angustia."],
+    ["1 Pedro 4:8","Y ante todo, tened entre vosotros ferviente amor; porque el amor cubrirá multitud de pecados."]
+  ],
+  oracion: [
+    ["Filipenses 4:6","Por nada estéis afanosos, sino sean conocidas vuestras peticiones delante de Dios en toda oración y ruego, con acción de gracias."],
+    ["Mateo 7:7","Pedid, y se os dará; buscad, y hallaréis; llamad, y se os abrirá."],
+    ["1 Juan 5:14-15","Y esta es la confianza que tenemos en él, que si pedimos alguna cosa conforme a su voluntad, él nos oye. Y si sabemos que él nos oye en cualquiera cosa que pidamos, sabemos que tenemos las peticiones que le hayamos hecho."],
+    ["Jeremías 33:3","Clama a mí, y yo te responderé, y te enseñaré cosas grandes y ocultas que tú no conoces."],
+    ["1 Tesalonicenses 5:16-18","Estad siempre gozosos. Orad sin cesar. Dad gracias en todo, porque esta es la voluntad de Dios para con vosotros en Cristo Jesús."],
+    ["Santiago 5:16","La oración eficaz del justo puede mucho."],
+    ["Marcos 11:24","Por tanto, os digo que todo lo que pidiereis orando, creed que lo recibiréis, y os vendrá."],
+    ["Salmos 145:18","Cercano está Jehová a todos los que le invocan, a todos los que le invocan de veras."]
+  ],
+  felicidad: [
+    ["Salmos 118:24","Este es el día que hizo Jehová; nos gozaremos y alegraremos en él."],
+    ["Nehemías 8:10","Y no os entristezcáis, porque el gozo de Jehová es vuestra fuerza."],
+    ["Filipenses 4:4","Regocijaos en el Señor siempre. Otra vez digo: ¡Regocijaos!"],
+    ["Salmos 16:11","Me mostrarás la senda de la vida; en tu presencia hay plenitud de gozo; delicias a tu diestra para siempre."],
+    ["Proverbios 17:22","El corazón alegre constituye buen remedio; mas el espíritu triste seca los huesos."],
+    ["Salmos 37:4","Deléitate asimismo en Jehová, y él te concederá las peticiones de tu corazón."],
+    ["Juan 15:11","Estas cosas os he hablado, para que mi gozo esté en vosotros, y vuestro gozo sea cumplido."],
+    ["Romanos 15:13","Y el Dios de esperanza os llene de todo gozo y paz en el creer, para que abundéis en esperanza por el poder del Espíritu Santo."],
+    ["Salmos 126:3","Grandes cosas ha hecho Jehová con nosotros; estaremos alegres."]
+  ],
+  perdon: [
+    ["1 Juan 1:9","Si confesamos nuestros pecados, él es fiel y justo para perdonar nuestros pecados, y limpiarnos de toda maldad."],
+    ["Efesios 4:32","Antes sed benignos unos con otros, misericordiosos, perdonándoos unos a otros, como también Dios os perdonó a vosotros en Cristo."],
+    ["Colosenses 3:13","Soportándoos unos a otros, y perdonándoos unos a otros si alguno tuviere queja contra otro. De la manera que Cristo os perdonó, así también hacedlo vosotros."],
+    ["Salmos 103:12","Cuanto está lejos el oriente del occidente, hizo alejar de nosotros nuestras rebeliones."],
+    ["Mateo 6:14","Porque si perdonáis a los hombres sus ofensas, os perdonará también a vosotros vuestro Padre celestial."],
+    ["Isaías 1:18","Venid luego, dice Jehová, y estemos a cuenta: aunque vuestros pecados sean como la grana, como la nieve serán emblanquecidos."],
+    ["Salmos 103:8","Misericordioso y clemente es Jehová; lento para la ira, y grande en misericordia."],
+    ["Lucas 6:37","No juzguéis, y no seréis juzgados; no condenéis, y no seréis condenados; perdonad, y seréis perdonados."]
+  ],
+  salvacion: [
+    ["Juan 3:16","Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna."],
+    ["Romanos 10:9","Que si confesares con tu boca que Jesús es el Señor, y creyeres en tu corazón que Dios le levantó de los muertos, serás salvo."],
+    ["Efesios 2:8-9","Porque por gracia sois salvos por medio de la fe; y esto no de vosotros, pues es don de Dios; no por obras, para que nadie se gloríe."],
+    ["Hechos 4:12","Y en ningún otro hay salvación; porque no hay otro nombre bajo el cielo, dado a los hombres, en que podamos ser salvos."],
+    ["Juan 14:6","Jesús le dijo: Yo soy el camino, y la verdad, y la vida; nadie viene al Padre, sino por mí."],
+    ["Romanos 6:23","Porque la paga del pecado es muerte, mas la dádiva de Dios es vida eterna en Cristo Jesús Señor nuestro."],
+    ["Romanos 10:13","Porque todo aquel que invocare el nombre del Señor, será salvo."],
+    ["Hechos 16:31","Cree en el Señor Jesucristo, y serás salvo, tú y tu casa."]
+  ]
+};
+let ultimoVerso = '';
+document.getElementById('generar').onclick = () => {
+  const tema = document.getElementById('tema').value;
+  let lista = tema === 'todos' ? Object.values(VERSOS).flat() : VERSOS[tema];
+  if(lista.length > 1) lista = lista.filter(v => v[0] !== ultimoVerso);
+  const v = lista[Math.floor(Math.random()*lista.length)];
+  ultimoVerso = v[0];
+  document.getElementById('verso').value = v[1];
+  document.getElementById('cita').value = v[0];
+  document.getElementById('todo').value = '';
+  document.getElementById('msg').textContent = '🎲 Versículo nuevo. Toca Generar otra vez para cambiarlo.';
+  dibujar();
+};
+
+/* ---------- DIBUJO ---------- */
+function dibujarFondo(){
+  if(fondoImg){
+    const r = Math.max(S/fondoImg.width, S/fondoImg.height);
+    const w = fondoImg.width*r, h = fondoImg.height*r;
+    ctx.drawImage(fondoImg,(S-w)/2,(S-h)/2,w,h);
+    ctx.fillStyle='rgba(245,232,210,0.35)';
+    ctx.fillRect(0,0,S,S);
+    return;
+  }
+  let g = ctx.createLinearGradient(0,0,S,S);
+  g.addColorStop(0,'#f6ead7'); g.addColorStop(0.5,'#efdfc4'); g.addColorStop(1,'#e6d2b0');
+  ctx.fillStyle=g; ctx.fillRect(0,0,S,S);
+
+  let l = ctx.createLinearGradient(0,0,500,300);
+  l.addColorStop(0,'rgba(255,250,238,0.95)'); l.addColorStop(1,'rgba(255,250,238,0)');
+  ctx.fillStyle=l;
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(430,0); ctx.lineTo(120,720); ctx.lineTo(0,760); ctx.closePath(); ctx.fill();
+
+  let sh = ctx.createRadialGradient(S,S*0.45,50,S,S*0.45,600);
+  sh.addColorStop(0,'rgba(190,160,115,0.0)'); sh.addColorStop(1,'rgba(190,160,115,0.18)');
+  ctx.fillStyle=sh; ctx.fillRect(0,0,S,S);
+
+  function pagina(pts,fill){
+    ctx.fillStyle=fill; ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]);
+    for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i][0],pts[i][1]);
+    ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.strokeStyle='rgba(150,120,80,0.16)'; ctx.lineWidth=1.5;
+    for(let y=640;y<1100;y+=7){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(S,y+(y>800?-30:25)); ctx.stroke(); }
+    ctx.restore();
+  }
+  pagina([[0,660],[200,720],[360,860],[430,1080],[0,1080]],'#f1e3c8');
+  pagina([[470,880],[760,850],[940,930],[1080,1010],[1080,1080],[250,1080]],'#f4e8d0');
+  let sombra = ctx.createLinearGradient(0,800,0,1080);
+  sombra.addColorStop(0,'rgba(0,0,0,0)'); sombra.addColorStop(1,'rgba(120,90,50,0.12)');
+  ctx.fillStyle=sombra; ctx.fillRect(0,800,S,280);
+}
+
+function medir(texto,tam){
+  ctx.font = `500 ${tam}px "Cormorant Garamond", Georgia, serif`;
+  return ctx.measureText(texto).width;
+}
+
+function partir(texto,tam,maxW){
+  const pal = texto.trim().split(/\s+/);
+  function voraz(w){
+    const out=[]; let cur='';
+    for(const p of pal){
+      const t = cur? cur+' '+p : p;
+      if(medir(t,tam)<=w || !cur) cur=t; else { out.push(cur); cur=p; }
+    }
+    if(cur) out.push(cur);
+    return out;
+  }
+  const n = voraz(maxW).length;
+  let lo=0, hi=maxW, best=voraz(maxW);
+  for(let i=0;i<14;i++){
+    const mid=(lo+hi)/2, r=voraz(mid);
+    if(r.length<=n){ best=r; hi=mid; } else lo=mid;
+  }
+  return best;
+}
+
+function dibujar(){
+  ctx.clearRect(0,0,S,S);
+  dibujarFondo();
+
+  const verso = document.getElementById('verso').value.trim();
+  const cita = document.getElementById('cita').value.trim().toUpperCase();
+  const pie = document.getElementById('pie').value.trim();
+
+  const maxW = 920;
+  const altoMax = 590;
+  let tam = 84, lineas = [];
+  while(tam>28){
+    lineas = partir(verso,tam,maxW);
+    if(lineas.length*tam*1.28 <= altoMax) break;
+    tam -= 2;
+  }
+  lineas = partir(verso,tam,maxW);
+  const alto = tam*1.28;
+  const centroY = 485;
+  let y = centroY - (lineas.length*alto)/2 + alto*0.8;
+  ctx.fillStyle = COLOR; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  ctx.font = `500 ${tam}px "Cormorant Garamond", Georgia, serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing='0px';
+  for(const ln of lineas){ ctx.fillText(ln, S/2, y); y += alto; }
+
+  ctx.font = `400 48px Lato, Arial, sans-serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing='4px';
+  const wc = ctx.measureText(cita).width;
+  ctx.font = `44px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing='0px';
+  const we = ctx.measureText('📖').width, gap = 22;
+  const total = we+gap+wc, x0 = S/2 - total/2;
+  ctx.textAlign='left';
+  ctx.fillText('📖', x0, 905);
+  ctx.fillStyle = COLOR;
+  ctx.font = `400 48px Lato, Arial, sans-serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing='4px';
+  ctx.fillText(cita, x0+we+gap, 905);
+
+  ctx.textAlign='center';
+  ctx.font = `500 27px "Cormorant Garamond", Georgia, serif`;
+  if('letterSpacing' in ctx) ctx.letterSpacing='2px';
+  ctx.fillText(pie, S/2, 975);
+  if('letterSpacing' in ctx) ctx.letterSpacing='0px';
+}
+
+async function iniciar(){
+  try{
+    await Promise.all([
+      document.fonts.load('500 60px "Cormorant Garamond"'),
+      document.fonts.load('400 40px Lato')
+    ]);
+  }catch(e){}
+  dibujar();
+}
+
+['verso','cita','pie'].forEach(id=>document.getElementById(id).addEventListener('input',dibujar));
+
+document.getElementById('fondo').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const img=new Image();
+  img.onload=()=>{ fondoImg=img; dibujar(); };
+  img.src=URL.createObjectURL(f);
+});
+document.getElementById('quitar').onclick=()=>{ fondoImg=null; dibujar(); };
+
+function nombreArchivo(){
+  return (document.getElementById('cita').value.trim().replace(/[^\w]+/g,'_')||'versiculo')+'.png';
+}
+const esNativo = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+async function compartirNativo(){
+  const b64 = cv.toDataURL('image/png').split(',')[1];
+  const FS = Capacitor.Plugins.Filesystem, SH = Capacitor.Plugins.Share;
+  const f = await FS.writeFile({ path: nombreArchivo(), data: b64, directory: 'CACHE' });
+  await SH.share({ title: 'Versículo', files: [f.uri], dialogTitle: 'Compartir o guardar imagen' });
+}
+if(esNativo){ document.getElementById('descargar').style.display='none'; document.getElementById('compartir').textContent='Compartir / Guardar'; }
+document.getElementById('descargar').onclick=()=>{
+  const a=document.createElement('a');
+  a.download=nombreArchivo(); a.href=cv.toDataURL('image/png'); a.click();
+};
+document.getElementById('compartir').onclick=()=>{
+  if(esNativo){ compartirNativo().catch(()=>{}); return; }
+  cv.toBlob(async b=>{
+    const file=new File([b],nombreArchivo(),{type:'image/png'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      try{ await navigator.share({files:[file]}); }catch(e){}
+    } else { document.getElementById('descargar').click(); }
+  });
+};
+
+iniciar();
+</script>
+</body>
+</html>
