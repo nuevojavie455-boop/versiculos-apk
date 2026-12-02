@@ -1,0 +1,75 @@
+name: Crear APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Ver archivos del repositorio
+        run: ls -la
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Preparar web y fuentes
+        run: |
+          mkdir -p www/fonts
+          cp index.html www/index.html
+          cp node_modules/@fontsource/cormorant-garamond/files/cormorant-garamond-latin-500-normal.woff2 www/fonts/
+          cp node_modules/@fontsource/lato/files/lato-latin-400-normal.woff2 www/fonts/
+
+      - name: Crear proyecto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Ícono de la app
+        continue-on-error: true
+        run: |
+          RES=android/app/src/main/res
+          rm -rf $RES/mipmap-anydpi-v26
+          for par in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d=${par%%:*}; t=${par##*:}
+            convert icon-512.png -resize ${t}x${t} $RES/mipmap-$d/ic_launcher.png
+            convert icon-512.png -resize ${t}x${t} $RES/mipmap-$d/ic_launcher_round.png
+            convert icon-512.png -resize ${t}x${t} $RES/mipmap-$d/ic_launcher_foreground.png
+          done
+
+      - name: Compilar APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Guardar APK en la ejecución
+        uses: actions/upload-artifact@v4
+        with:
+          name: Versiculos-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publicar APK en Releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Versiculos.apk
+          gh release delete apk -y --cleanup-tag || true
+          gh release create apk Versiculos.apk --title "Versículos APK" --notes "APK listo para instalar"
